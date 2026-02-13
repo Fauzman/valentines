@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Will You Be My Valentine?</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-color: #FFFDD0;     /* Cream */
+            --heart-red: #8B0000;    /* Deep Red */
+            --soft-pink: #FFC0CB;    /* Pink */
+            --pixel-green: #58b356;  /* Retro Green */
+            --pixel-dark: #2d1b2e;   /* Dark outline/text */
+            --ui-bg: #fff0f5;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--bg-color);
+            font-family: 'Press Start 2P', cursive;
+            overflow: hidden; /* Prevent scrolling */
+        }
+
+        /* Container for the game layers */
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* The drawing canvas */
+        canvas {
+            display: block;
+            image-rendering: pixelated; /* Essential for 8-bit look */
+            z-index: 1;
+        }
+
+        /* UI Overlay Layer */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none; /* Let clicks pass through to canvas for watering */
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* Progress Bar (The Heart Meter) */
+        #ui-top {
+            margin-top: 20px;
+            text-align: center;
+            pointer-events: auto;
+        }
+
+        .bar-container {
+            width: 200px;
+            height: 20px;
+            border: 4px solid var(--pixel-dark);
+            background: white;
+            padding: 2px;
+            margin: 10px auto;
+            position: relative;
+        }
+
+        #progress-fill {
+            width: 0%;
+            height: 100%;
+            background-color: var(--heart-red);
+            transition: width 0.2s cubic-bezier(0.1, 0.7, 1.0, 0.1);
+        }
+
+        h1, p {
+            color: var(--pixel-dark);
+            text-shadow: 2px 2px 0px rgba(0,0,0,0.1);
+            line-height: 1.5;
+            text-align: center;
+            padding: 0 10px;
+        }
+        
+        h1 { font-size: 16px; margin-bottom: 5px; }
+        p { font-size: 10px; color: #666; }
+
+        /* Stage 3: The RPG Dialog Box */
+        #dialog-box {
+            position: absolute;
+            bottom: 20%;
+            width: 90%;
+            max-width: 500px;
+            background: var(--ui-bg);
+            border: 4px solid var(--pixel-dark);
+            padding: 20px;
+            text-align: center;
+            display: none; /* Hidden initially */
+            pointer-events: auto;
+            box-shadow: 8px 8px 0px rgba(0,0,0,0.2);
+            animation: popIn 0.3s ease-out;
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0); }
+            100% { transform: scale(1); }
+        }
+
+        .btn-container {
+            margin-top: 25px;
+            display: flex;
+            justify-content: center;
+            gap: 20px;
+            position: relative; /* For button movement context */
+            height: 60px; /* Reserve space */
+        }
+
+        button {
+            font-family: 'Press Start 2P', cursive;
+            border: 3px solid var(--pixel-dark);
+            padding: 15px 20px;
+            font-size: 14px;
+            cursor: pointer;
+            box-shadow: 4px 4px 0px rgba(0,0,0,0.2);
+            transition: transform 0.1s;
+        }
+
+        button:active {
+            transform: translate(2px, 2px);
+            box-shadow: 2px 2px 0px rgba(0,0,0,0.2);
+        }
+
+        #btn-yes {
+            background-color: var(--soft-pink);
+            color: var(--heart-red);
+        }
+
+        #btn-no {
+            background-color: #ccc;
+            color: #555;
+            position: absolute; /* Allows it to move freely */
+            transition: top 0.1s, left 0.1s; /* Smooth visual slide, but logic is instant */
+        }
+
+        /* Water Button (Mobile helper) */
+        #water-btn {
+            position: absolute;
+            bottom: 30px;
+            background: #4a90e2;
+            color: white;
+            border: 4px solid var(--pixel-dark);
+            padding: 15px;
+            pointer-events: auto;
+            display: none; /* Shown via JS if needed or just use click anywhere */
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="pixel-canvas"></canvas>
+
+    <div id="ui-layer">
+        <div id="ui-top">
+            <h1 id="status-text">LOVE METER</h1>
+            <div class="bar-container">
+                <div id="progress-fill"></div>
+            </div>
+            <p id="instruction-text">Tap screen to water the plant!</p>
+        </div>
+
+        <div id="dialog-box">
+            <h1 style="font-size: 18px; color: var(--heart-red); margin-bottom: 20px;">
+                Will you be my Valentine?
+            </h1>
+            <div class="btn-container">
+                <button id="btn-yes">YES &lt;3</button>
+                <button id="btn-no">no</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * ------------------------------------------------------------------
+ * CONFIGURATION & STATE
+ * ------------------------------------------------------------------
+ */
+const canvas = document.getElementById('pixel-canvas');
+const ctx = canvas.getContext('2d');
+const progressFill = document.getElementById('progress-fill');
+const statusText = document.getElementById('status-text');
+const instructionText = document.getElementById('instruction-text');
+const dialogBox = document.getElementById('dialog-box');
+const uiTop = document.getElementById('ui-top');
+const btnYes = document.getElementById('btn-yes');
+const btnNo = document.getElementById('btn-no');
+
+// Game State
+let progress = 0;
+let isBloomed = false;
+let isCelebration = false;
+let pixelScale = 5; // Size of one "pixel"
+let particles = [];
+let clickAnimScale = 1.0; // Bounce effect on plant
+
+// Colors
+const C_POT = '#8B4513';
+const C_POT_SHADOW = '#5e2f0d';
+const C_GREEN = '#58b356';
+const C_GREEN_DARK = '#3a7a39';
+const C_FLOWER = '#e83b3b';
+const C_FLOWER_LIGHT = '#ff9999';
+
+// Setup Canvas size
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    // Adjust pixel scale based on screen size for consistency
+    pixelScale = Math.max(4, Math.floor(window.innerWidth / 100));
+}
+window.addEventListener('resize', resize);
+resize();
+
+/**
+ * ------------------------------------------------------------------
+ * INPUT HANDLING
+ * ------------------------------------------------------------------
+ */
+// Stage 1 & 2: Watering Interaction
+document.addEventListener('mousedown', handleInteraction);
+document.addEventListener('touchstart', (e) => {
+    // Prevent default zoom/scroll only on canvas, not buttons
+    if(e.target.tagName !== 'BUTTON') { 
+        handleInteraction(e.touches[0]); 
+    }
+}, {passive: false});
+
+function handleInteraction(e) {
+    if (isBloomed || isCelebration) return; // Stop interaction when asking
+
+    // Grow Progress
+    progress += 4; // 25 clicks to finish
+    clickAnimScale = 1.2; // Bounce
+
+    if (progress > 100) progress = 100;
+    
+    // Update UI
+    progressFill.style.width = `${progress}%`;
+
+    // Spawn Hearts
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX || e.pageX;
+    const y = e.clientY || e.pageY;
+    
+    // Create 3-5 hearts per click
+    for(let i=0; i<4; i++) {
+        spawnHeartParticle(x, y);
+    }
+
+    // Check Win Condition
+    if (progress >= 100 && !isBloomed) {
+        triggerBloom();
+    }
+}
+
+// Button "No" Runaway Logic
+function moveNoButton(e) {
+    if(e) e.preventDefault(); // Stop touch event
+    
+    const dialogRect = dialogBox.getBoundingClientRect();
+    const btnRect = btnNo.getBoundingClientRect();
+    
+    // Get viewport dimensions
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    // Calculate a random position
+    // Ensure it stays roughly within screen, minus padding
+    const newX = Math.random() * (vw - btnRect.width - 40) + 20;
+    const newY = Math.random() * (vh - btnRect.height - 40) + 20;
+
+    // We must use fixed positioning to break out of the flex container layout
+    btnNo.style.position = 'fixed';
+    btnNo.style.left = `${newX}px`;
+    btnNo.style.top = `${newY}px`;
+}
+
+btnNo.addEventListener('mouseover', moveNoButton);
+btnNo.addEventListener('touchstart', moveNoButton);
+btnNo.addEventListener('click', moveNoButton); // Just in case they capture it
+
+// Button "Yes" Logic
+btnYes.addEventListener('click', () => {
+    isCelebration = true;
+    dialogBox.style.display = 'none';
+    statusText.innerText = "YAY!!!";
+    statusText.style.fontSize = "30px";
+    instructionText.innerText = "See you on the 14th! <3";
+    instructionText.style.fontSize = "14px";
+    uiTop.style.display = 'block'; // Show message again
+    
+    // Spawn massive fireworks
+    setInterval(() => {
+        spawnFirework(Math.random() * canvas.width, Math.random() * (canvas.height/2));
+    }, 500);
+});
+
+/**
+ * ------------------------------------------------------------------
+ * DRAWING ENGINE (PIXEL ART)
+ * ------------------------------------------------------------------
+ */
+
+// Helper to draw a pixel rectangle
+function drawPixelRect(x, y, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+}
+
+// Helper to draw a pixel relative to center screen
+function drawPixel(cx, cy, ox, oy, color) {
+    drawPixelRect(cx + (ox * pixelScale), cy + (oy * pixelScale), pixelScale, pixelScale, color);
+}
+
+function drawPot(cx, cy) {
+    const baseWidth = 10;
+    const height = 8;
+    
+    // Pot Rim
+    for(let x = -6; x <= 6; x++) drawPixel(cx, cy, x, 0, C_POT);
+    
+    // Pot Body (Tapered)
+    for(let y = 1; y <= height; y++) {
+        let width = 5;
+        if (y > 4) width = 4;
+        for(let x = -width; x <= width; x++) {
+            drawPixel(cx, cy, x, y, C_POT);
+        }
+        // Shadow on right side
+        drawPixel(cx, cy, width, y, C_POT_SHADOW);
+    }
+}
+
+function drawPlant(cx, cy) {
+    // Current Height based on progress
+    // Max height is roughly 15 pixels up
+    const growthRatio = progress / 100;
+    const maxHeight = 16;
+    const currentHeight = Math.floor(maxHeight * growthRatio);
+    
+    if (currentHeight === 0) return;
+
+    // Apply bounce animation
+    let bounceOffset = 0;
+    if (clickAnimScale > 1.0) {
+        bounceOffset = 1;
+        clickAnimScale -= 0.05;
+    }
+
+    // Stem
+    for(let y = 1; y <= currentHeight; y++) {
+        drawPixel(cx, cy, 0, -y + bounceOffset, C_GREEN);
+    }
+
+    // Leaves (appear at 30% and 60%)
+    if (progress > 30) {
+        drawPixel(cx, cy, -1, -5 + bounceOffset, C_GREEN);
+        drawPixel(cx, cy, -2, -6 + bounceOffset, C_GREEN);
+    }
+    if (progress > 60) {
+        drawPixel(cx, cy, 1, -8 + bounceOffset, C_GREEN);
+        drawPixel(cx, cy, 2, -9 + bounceOffset, C_GREEN);
+    }
+
+    // The Bloom
+    if (isBloomed) {
+        drawHeartFlower(cx, cy, -currentHeight + bounceOffset);
+    } else if (progress > 80) {
+        // A small bud
+        drawPixel(cx, cy, 0, -currentHeight -1 + bounceOffset, C_FLOWER_LIGHT);
+        drawPixel(cx, cy, -1, -currentHeight + bounceOffset, C_GREEN);
+        drawPixel(cx, cy, 1, -currentHeight + bounceOffset, C_GREEN);
+    }
+}
+
+function drawHeartFlower(cx, cy, yOffset) {
+    // Heart Shape Matrix (0 is empty, 1 is red, 2 is light red/shine)
+    const map = [
+        [0,1,1,0,1,1,0],
+        [1,1,1,1,1,1,1],
+        [1,2,1,1,1,2,1],
+        [1,1,1,1,1,1,1],
+        [0,1,1,1,1,1,0],
+        [0,0,1,1,1,0,0],
+        [0,0,0,1,0,0,0]
+    ];
+
+    // Draw map centered at 0, yOffset
+    // Map is 7 wide, so offset x by -3
+    const startX = -3;
+    const startY = yOffset - 7; // Move up so bottom of heart touches stem
+
+    for(let r=0; r<map.length; r++) {
+        for(let c=0; c<map[r].length; c++) {
+            const val = map[r][c];
+            if (val !== 0) {
+                const color = val === 2 ? C_FLOWER_LIGHT : C_FLOWER;
+                drawPixel(cx, cy, startX + c, startY + r, color);
+            }
+        }
+    }
+}
+
+function triggerBloom() {
+    isBloomed = true;
+    uiTop.style.display = 'none'; // Hide progress bar
+    setTimeout(() => {
+        dialogBox.style.display = 'block'; // Show Question
+    }, 1000);
+}
+
+/**
+ * ------------------------------------------------------------------
+ * PARTICLE SYSTEM
+ * ------------------------------------------------------------------
+ */
+class Particle {
+    constructor(x, y, type) {
+        this.x = x;
+        this.y = y;
+        this.type = type; // 'heart' or 'confetti'
+        this.size = (Math.random() * 5 + 2);
+        
+        if (type === 'heart') {
+            this.vx = (Math.random() - 0.5) * 2;
+            this.vy = -Math.random() * 3 - 1; // Float up
+            this.color = `rgba(255, 105, 180, 1)`; // Hot pink
+            this.life = 1.0;
+            this.decay = 0.02;
+        } else {
+            // Explosion
+            const angle = Math.random() * Math.PI * 2;
+            const speed = Math.random() * 5 + 2;
+            this.vx = Math.cos(angle) * speed;
+            this.vy = Math.sin(angle) * speed;
+            // Random bright colors
+            const colors = ['#FF0000', '#00FF00', '#0000FF', '#FFFF00', '#FF00FF'];
+            this.color = colors[Math.floor(Math.random() * colors.length)];
+            this.life = 1.0;
+            this.decay = 0.015;
+            this.gravity = 0.1;
+        }
+    }
+
+    update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.life -= this.decay;
+
+        if (this.type === 'confetti') {
+            this.vy += this.gravity; // Gravity
+            this.size *= 0.98; // Shrink
+        }
+    }
+
+    draw(ctx) {
+        ctx.globalAlpha = Math.max(0, this.life);
+        ctx.fillStyle = this.color;
+        
+        if (this.type === 'heart') {
+            // Draw simple pixel heart
+            const s = this.size;
+            ctx.fillRect(this.x, this.y, s, s);
+            ctx.fillRect(this.x - s, this.y - s/2, s, s);
+            ctx.fillRect(this.x + s, this.y - s/2, s, s);
+        } else {
+            ctx.fillRect(this.x, this.y, this.size, this.size);
+        }
+        ctx.globalAlpha = 1.0;
+    }
+}
+
+function spawnHeartParticle(x, y) {
+    particles.push(new Particle(x, y, 'heart'));
+}
+
+function spawnFirework(x, y) {
+    for(let i=0; i<30; i++) {
+        particles.push(new Particle(x, y, 'confetti'));
+    }
+}
+
+/**
+ * ------------------------------------------------------------------
+ * MAIN LOOP
+ * ------------------------------------------------------------------
+ */
+function loop() {
+    // Clear Canvas
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2 + 50; // Offset pot slightly down
+
+    // Draw Pot
+    drawPot(cx, cy);
+
+    // Draw Plant
+    drawPlant(cx, cy);
+
+    // Update & Draw Particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.update();
+        p.draw(ctx);
+        if (p.life <= 0) {
+            particles.splice(i, 1);
+        }
+    }
+
+    requestAnimationFrame(loop);
+}
+
+// Start
+loop();
+
+</script>
+</body>
+</html>
